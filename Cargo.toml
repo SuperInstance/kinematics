@@ -1,6 +1,6 @@
 [package]
 name = "robo-kinematics"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Robot kinematics: forward kinematics (DH parameters), inverse kinematics (Jacobian), workspace analysis"
 license = "MIT"
@@ -8,5 +8,6 @@ repository = "https://github.com/SuperInstance/kinematics"
 keywords = ["kinematics", "robotics", "dh", "jacobian", "inverse-kinematics"]
 categories = ["science::robotics", "algorithms"]
 readme = "README.md"
+exclude = ["AGENT.md", "CLAUDE.md", "memory/", ".github/"]
 
 [dependencies]
