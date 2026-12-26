@@ -1,6 +1,6 @@
 //! Forward kinematics using DH parameters.
 
-use crate::dh_param::{DhParam, DhParams, mat4_mul, identity, position};
+use crate::dh_param::{identity, mat4_mul, position, DhParam, DhParams};
 
 /// Compute forward kinematics for a DH parameter chain.
 /// Returns the 4x4 homogeneous transformation from base to end-effector.
@@ -37,7 +37,14 @@ pub fn two_link_arm(l1: f64, l2: f64, theta1: f64, theta2: f64) -> DhParams {
 }
 
 /// Create a 3-link planar arm.
-pub fn three_link_arm(l1: f64, l2: f64, l3: f64, theta1: f64, theta2: f64, theta3: f64) -> DhParams {
+pub fn three_link_arm(
+    l1: f64,
+    l2: f64,
+    l3: f64,
+    theta1: f64,
+    theta2: f64,
+    theta3: f64,
+) -> DhParams {
     DhParams::new(vec![
         DhParam::new(theta1, 0.0, l1, 0.0),
         DhParam::new(theta2, 0.0, l2, 0.0),

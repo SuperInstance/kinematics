@@ -16,89 +16,101 @@ impl Jacobian {
         Self { data, n_joints: n }
     }
 
-    /// Get the manipulability measure: sqrt(det(J * J^T)).
-    /// Uses only the non-zero rows of the Jacobian.
+    /// Singular values, largest first: one per row (zeros fill the rest when
+    /// there are more rows than joints). `None` if the data is empty, ragged
+    /// or not finite.
+    pub fn singular_values(&self) -> Option<Vec<f64>> {
+        let rows = self.data.len();
+        let cols = self.data.first()?.len();
+        if cols == 0
+            || cols != self.n_joints
+            || self
+                .data
+                .iter()
+                .any(|r| r.len() != cols || r.iter().any(|v| !v.is_finite()))
+        {
+            return None;
+        }
+        // One-sided Jacobi on whichever of the rows or columns are fewer.
+        let mut v: Vec<Vec<f64>> = if rows <= cols {
+            self.data.clone()
+        } else {
+            (0..cols)
+                .map(|k| self.data.iter().map(|r| r[k]).collect())
+                .collect()
+        };
+        let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+        for _sweep in 0..60 {
+            let mut rotated = false;
+            for p in 0..v.len() {
+                for q in p + 1..v.len() {
+                    let (a, b, c) = (dot(&v[p], &v[p]), dot(&v[q], &v[q]), dot(&v[p], &v[q]));
+                    if c.abs() <= 1e-15 * a.sqrt() * b.sqrt() {
+                        continue;
+                    }
+                    rotated = true;
+                    let zeta = (b - a) / (2.0 * c);
+                    let t = zeta.signum() / (zeta.abs() + 1f64.hypot(zeta));
+                    let cs = 1.0 / 1f64.hypot(t);
+                    let sn = cs * t;
+                    for k in 0..v[p].len() {
+                        let (x, y) = (v[p][k], v[q][k]);
+                        v[p][k] = cs * x - sn * y;
+                        v[q][k] = sn * x + cs * y;
+                    }
+                }
+            }
+            if !rotated {
+                break;
+            }
+        }
+        let mut s: Vec<f64> = v.iter().map(|r| dot(r, r).sqrt()).collect();
+        s.sort_by(|a, b| b.total_cmp(a));
+        s.resize(rows, 0.0);
+        Some(s)
+    }
+
+    /// The manipulability measure sqrt(det(J * J^T)), over all rows.
+    ///
+    /// A planar arm has a zero z row, so as a 3-row Jacobian it scores 0.
+    /// Pass only the rows of the task, for example `data[..2]` for x and y.
+    /// NaN if the data is empty, ragged or not finite.
     pub fn manipulability(&self) -> f64 {
-        let rows = self.data.len();
-        let cols = self.n_joints;
-        if rows == 0 || cols == 0 { return 0.0; }
-
-        // Filter out zero rows
-        let active_rows: Vec<usize> = (0..rows).filter(|&i| {
-            self.data[i].iter().any(|&v| v.abs() > 1e-12)
-        }).collect();
-
-        if active_rows.is_empty() || active_rows.len() > 3 { return 0.0; }
-
-        let m = active_rows.len();
-        // J_active * J_active^T (m x m)
-        let mut jjt = vec![vec![0.0; m]; m];
-        for (ai, &i) in active_rows.iter().enumerate() {
-            for (aj, &j) in active_rows.iter().enumerate() {
-                for k in 0..cols {
-                    jjt[ai][aj] += self.data[i][k] * self.data[j][k];
-                }
-            }
+        match self.singular_values() {
+            Some(s) => s.iter().product(),
+            None => f64::NAN,
         }
-
-        if m == 1 {
-            return jjt[0][0].sqrt();
-        }
-        if m == 2 {
-            return (jjt[0][0] * jjt[1][1] - jjt[0][1] * jjt[1][0]).sqrt().max(0.0);
-        }
-        if m == 3 {
-            let det = jjt[0][0] * (jjt[1][1] * jjt[2][2] - jjt[1][2] * jjt[2][1])
-                    - jjt[0][1] * (jjt[1][0] * jjt[2][2] - jjt[1][2] * jjt[2][0])
-                    + jjt[0][2] * (jjt[1][0] * jjt[2][1] - jjt[1][1] * jjt[2][0]);
-            return det.sqrt().max(0.0);
-        }
-        0.0
     }
 
-    /// Check if near singularity (manipulability near zero).
+    /// True if manipulability is below `threshold`, or cannot be computed.
     pub fn is_singular(&self, threshold: f64) -> bool {
-        self.manipulability() < threshold
+        let m = self.manipulability();
+        m.is_nan() || threshold.is_nan() || m < threshold
     }
 
-    /// Condition number (ratio of largest to smallest singular value, approximated).
+    /// Ratio of the largest to the smallest singular value. Infinite when a row
+    /// direction is lost, NaN if the data is empty, ragged or not finite.
     pub fn condition_number(&self) -> f64 {
-        let rows = self.data.len();
-        let cols = self.n_joints;
-        if rows == 0 || cols == 0 { return f64::INFINITY; }
-
-        // Power iteration for largest eigenvalue of J*J^T
-        let mut v = vec![1.0; rows];
-        for _ in 0..100 {
-            let mut new_v = vec![0.0; rows];
-            for i in 0..rows {
-                for k in 0..cols {
-                    new_v[i] += self.data[i][k] * (0..rows).map(|j| self.data[j][k] * v[j]).sum::<f64>();
-                }
-            }
-            let norm: f64 = new_v.iter().map(|x| x * x).sum::<f64>().sqrt();
-            if norm < 1e-12 { return f64::INFINITY; }
-            for i in 0..rows { v[i] = new_v[i] / norm; }
+        let Some(s) = self.singular_values() else {
+            return f64::NAN;
+        };
+        let (max, min) = (s[0], s[s.len() - 1]);
+        if min <= max * 1e-12 {
+            f64::INFINITY
+        } else {
+            max / min
         }
-        // Largest eigenvalue
-        let lambda_max: f64 = (0..rows).map(|i| {
-            (0..cols).map(|k| self.data[i][k] * (0..rows).map(|j| self.data[j][k] * v[j]).sum::<f64>()).sum::<f64>() * v[i]
-        }).sum();
-
-        if lambda_max < 1e-12 { return f64::INFINITY; }
-        // For smallest eigenvalue, use inverse power iteration (approximate)
-        // Simple approximation: manipulability^2 / (product of singular values^(2/n))
-        // Just return lambda_max / manipulability^2 as rough measure
-        let manip = self.manipulability();
-        if manip < 1e-12 { return f64::INFINITY; }
-
-        lambda_max.sqrt()
     }
 }
 
 /// Compute the position Jacobian (3 x n) numerically using finite differences.
+///
+/// If there is not one angle per joint, the three rows are empty.
 pub fn compute_jacobian(base_params: &crate::dh_param::DhParams, angles: &[f64]) -> Vec<Vec<f64>> {
     let n = angles.len();
+    if n != base_params.n_joints() {
+        return vec![Vec::new(); 3];
+    }
     let delta = 1e-6;
     let mut jacobian = vec![vec![0.0; n]; 3];
 
@@ -109,11 +121,12 @@ pub fn compute_jacobian(base_params: &crate::dh_param::DhParams, angles: &[f64])
         angles_minus[i] -= delta;
 
         let mut params_plus = base_params.clone();
-        params_plus.set_angles(&angles_plus);
+        // Lengths were checked above.
+        let _ = params_plus.set_angles(&angles_plus);
         let (xp, yp, zp) = crate::forward::end_effector_position(&params_plus);
 
         let mut params_minus = base_params.clone();
-        params_minus.set_angles(&angles_minus);
+        let _ = params_minus.set_angles(&angles_minus);
         let (xm, ym, zm) = crate::forward::end_effector_position(&params_minus);
 
         jacobian[0][i] = (xp - xm) / (2.0 * delta);
@@ -138,7 +151,7 @@ pub fn compute_analytical_jacobian(params: &crate::dh_param::DhParams) -> Jacobi
 
     for i in 0..n {
         // z-axis of joint i frame
-        let z = [t_prev[2][0], t_prev[2][1], t_prev[2][2]];
+        let z = [t_prev[0][2], t_prev[1][2], t_prev[2][2]];
         // Origin of joint i frame
         let o = [t_prev[0][3], t_prev[1][3], t_prev[2][3]];
 
@@ -187,7 +200,12 @@ mod tests {
                 assert!(
                     (j_num[i][k] - j_ana.data[i][k]).abs() < 0.01,
                     "J_num[{}][{}] = {}, J_ana[{}][{}] = {}",
-                    i, k, j_num[i][k], i, k, j_ana.data[i][k]
+                    i,
+                    k,
+                    j_num[i][k],
+                    i,
+                    k,
+                    j_ana.data[i][k]
                 );
             }
         }
@@ -197,6 +215,8 @@ mod tests {
     fn test_manipulability() {
         let arm = two_link_arm(1.0, 1.0, 0.5, 0.5);
         let j = compute_analytical_jacobian(&arm);
+        // x and y only: a planar arm has no z motion.
+        let j = Jacobian::from_vec(j.data[..2].to_vec());
         let m = j.manipulability();
         assert!(m > 0.0, "manipulability={}", m);
     }
@@ -215,8 +235,15 @@ mod tests {
 
     #[test]
     fn test_manipulability_non_singular() {
-        let arm = two_link_arm(1.0, 1.0, std::f64::consts::PI / 2.0, std::f64::consts::PI / 2.0);
+        let arm = two_link_arm(
+            1.0,
+            1.0,
+            std::f64::consts::PI / 2.0,
+            std::f64::consts::PI / 2.0,
+        );
         let j = compute_analytical_jacobian(&arm);
+        // x and y only: a planar arm has no z motion.
+        let j = Jacobian::from_vec(j.data[..2].to_vec());
         let m = j.manipulability();
         assert!(m > 0.01, "manipulability should be non-zero, got {}", m);
     }

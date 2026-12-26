@@ -27,10 +27,10 @@ impl DhParam {
         let sa = self.alpha.sin();
 
         [
-            [ct, -st * ca,  st * sa, self.a * ct],
-            [st,  ct * ca, -ct * sa, self.a * st],
-            [0.0,      sa,       ca,        self.d],
-            [0.0,     0.0,      0.0,        1.0],
+            [ct, -st * ca, st * sa, self.a * ct],
+            [st, ct * ca, -ct * sa, self.a * st],
+            [0.0, sa, ca, self.d],
+            [0.0, 0.0, 0.0, 1.0],
         ]
     }
 
@@ -51,18 +51,33 @@ impl DhParams {
         Self { params }
     }
 
+    /// True if every DH value is a finite number.
+    pub fn is_finite(&self) -> bool {
+        self.params
+            .iter()
+            .all(|p| [p.theta, p.d, p.a, p.alpha].iter().all(|v| v.is_finite()))
+    }
+
     /// Number of joints.
     pub fn n_joints(&self) -> usize {
         self.params.len()
     }
 
     /// Set joint angles (modifies theta for revolute joints).
-    pub fn set_angles(&mut self, angles: &[f64]) {
-        for (i, &angle) in angles.iter().enumerate() {
-            if i < self.params.len() {
-                self.params[i].theta = angle;
-            }
+    ///
+    /// Needs exactly one angle per joint. Otherwise nothing is changed.
+    pub fn set_angles(&mut self, angles: &[f64]) -> Result<(), String> {
+        if angles.len() != self.params.len() {
+            return Err(format!(
+                "{} angles for {} joints",
+                angles.len(),
+                self.params.len()
+            ));
         }
+        for (p, &angle) in self.params.iter_mut().zip(angles) {
+            p.theta = angle;
+        }
+        Ok(())
     }
 
     /// Get current joint angles.
@@ -164,7 +179,7 @@ mod tests {
             DhParam::revolute(0.0, 1.0, 0.0, 0.0),
             DhParam::revolute(0.0, 1.0, 0.0, 0.0),
         ]);
-        params.set_angles(&[0.5, 1.0]);
+        params.set_angles(&[0.5, 1.0]).unwrap();
         let angles = params.get_angles();
         assert!((angles[0] - 0.5).abs() < 1e-9);
         assert!((angles[1] - 1.0).abs() < 1e-9);
