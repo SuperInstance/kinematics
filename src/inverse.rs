@@ -56,7 +56,8 @@ pub fn inverse_kinematics(
     let mut params = base_params.clone();
     params.set_angles(&angles);
     let (x, y, z) = end_effector_position(&params);
-    let final_error = ((target.0 - x).powi(2) + (target.1 - y).powi(2) + (target.2 - z).powi(2)).sqrt();
+    let final_error =
+        ((target.0 - x).powi(2) + (target.1 - y).powi(2) + (target.2 - z).powi(2)).sqrt();
     if final_error < tolerance * 10.0 {
         Ok(angles)
     } else {
@@ -101,8 +102,8 @@ fn mat_mul_3n_nt(j: &Vec<Vec<f64>>, n: usize) -> [[f64; 3]; 3] {
 
 fn invert_3x3(m: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
     let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
     if det.abs() < 1e-12 {
         return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     }
@@ -168,14 +169,7 @@ mod tests {
     #[test]
     fn test_jacobian_ik_2link() {
         let base = two_link_arm(1.0, 1.0, 0.0, 0.0);
-        let result = inverse_kinematics(
-            &base,
-            (1.5, 0.5, 0.0),
-            &[0.5, 0.5],
-            100,
-            0.01,
-            0.1,
-        );
+        let result = inverse_kinematics(&base, (1.5, 0.5, 0.0), &[0.5, 0.5], 100, 0.01, 0.1);
         assert!(result.is_ok());
         let angles = result.unwrap();
         let mut arm = base.clone();

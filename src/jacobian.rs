@@ -21,14 +21,18 @@ impl Jacobian {
     pub fn manipulability(&self) -> f64 {
         let rows = self.data.len();
         let cols = self.n_joints;
-        if rows == 0 || cols == 0 { return 0.0; }
+        if rows == 0 || cols == 0 {
+            return 0.0;
+        }
 
         // Filter out zero rows
-        let active_rows: Vec<usize> = (0..rows).filter(|&i| {
-            self.data[i].iter().any(|&v| v.abs() > 1e-12)
-        }).collect();
+        let active_rows: Vec<usize> = (0..rows)
+            .filter(|&i| self.data[i].iter().any(|&v| v.abs() > 1e-12))
+            .collect();
 
-        if active_rows.is_empty() || active_rows.len() > 3 { return 0.0; }
+        if active_rows.is_empty() || active_rows.len() > 3 {
+            return 0.0;
+        }
 
         let m = active_rows.len();
         // J_active * J_active^T (m x m)
@@ -45,12 +49,14 @@ impl Jacobian {
             return jjt[0][0].sqrt();
         }
         if m == 2 {
-            return (jjt[0][0] * jjt[1][1] - jjt[0][1] * jjt[1][0]).sqrt().max(0.0);
+            return (jjt[0][0] * jjt[1][1] - jjt[0][1] * jjt[1][0])
+                .sqrt()
+                .max(0.0);
         }
         if m == 3 {
             let det = jjt[0][0] * (jjt[1][1] * jjt[2][2] - jjt[1][2] * jjt[2][1])
-                    - jjt[0][1] * (jjt[1][0] * jjt[2][2] - jjt[1][2] * jjt[2][0])
-                    + jjt[0][2] * (jjt[1][0] * jjt[2][1] - jjt[1][1] * jjt[2][0]);
+                - jjt[0][1] * (jjt[1][0] * jjt[2][2] - jjt[1][2] * jjt[2][0])
+                + jjt[0][2] * (jjt[1][0] * jjt[2][1] - jjt[1][1] * jjt[2][0]);
             return det.sqrt().max(0.0);
         }
         0.0
@@ -65,7 +71,9 @@ impl Jacobian {
     pub fn condition_number(&self) -> f64 {
         let rows = self.data.len();
         let cols = self.n_joints;
-        if rows == 0 || cols == 0 { return f64::INFINITY; }
+        if rows == 0 || cols == 0 {
+            return f64::INFINITY;
+        }
 
         // Power iteration for largest eigenvalue of J*J^T
         let mut v = vec![1.0; rows];
@@ -73,24 +81,40 @@ impl Jacobian {
             let mut new_v = vec![0.0; rows];
             for i in 0..rows {
                 for k in 0..cols {
-                    new_v[i] += self.data[i][k] * (0..rows).map(|j| self.data[j][k] * v[j]).sum::<f64>();
+                    new_v[i] +=
+                        self.data[i][k] * (0..rows).map(|j| self.data[j][k] * v[j]).sum::<f64>();
                 }
             }
             let norm: f64 = new_v.iter().map(|x| x * x).sum::<f64>().sqrt();
-            if norm < 1e-12 { return f64::INFINITY; }
-            for i in 0..rows { v[i] = new_v[i] / norm; }
+            if norm < 1e-12 {
+                return f64::INFINITY;
+            }
+            for i in 0..rows {
+                v[i] = new_v[i] / norm;
+            }
         }
         // Largest eigenvalue
-        let lambda_max: f64 = (0..rows).map(|i| {
-            (0..cols).map(|k| self.data[i][k] * (0..rows).map(|j| self.data[j][k] * v[j]).sum::<f64>()).sum::<f64>() * v[i]
-        }).sum();
+        let lambda_max: f64 = (0..rows)
+            .map(|i| {
+                (0..cols)
+                    .map(|k| {
+                        self.data[i][k] * (0..rows).map(|j| self.data[j][k] * v[j]).sum::<f64>()
+                    })
+                    .sum::<f64>()
+                    * v[i]
+            })
+            .sum();
 
-        if lambda_max < 1e-12 { return f64::INFINITY; }
+        if lambda_max < 1e-12 {
+            return f64::INFINITY;
+        }
         // For smallest eigenvalue, use inverse power iteration (approximate)
         // Simple approximation: manipulability^2 / (product of singular values^(2/n))
         // Just return lambda_max / manipulability^2 as rough measure
         let manip = self.manipulability();
-        if manip < 1e-12 { return f64::INFINITY; }
+        if manip < 1e-12 {
+            return f64::INFINITY;
+        }
 
         lambda_max.sqrt()
     }
@@ -187,7 +211,12 @@ mod tests {
                 assert!(
                     (j_num[i][k] - j_ana.data[i][k]).abs() < 0.01,
                     "J_num[{}][{}] = {}, J_ana[{}][{}] = {}",
-                    i, k, j_num[i][k], i, k, j_ana.data[i][k]
+                    i,
+                    k,
+                    j_num[i][k],
+                    i,
+                    k,
+                    j_ana.data[i][k]
                 );
             }
         }
@@ -215,7 +244,12 @@ mod tests {
 
     #[test]
     fn test_manipulability_non_singular() {
-        let arm = two_link_arm(1.0, 1.0, std::f64::consts::PI / 2.0, std::f64::consts::PI / 2.0);
+        let arm = two_link_arm(
+            1.0,
+            1.0,
+            std::f64::consts::PI / 2.0,
+            std::f64::consts::PI / 2.0,
+        );
         let j = compute_analytical_jacobian(&arm);
         let m = j.manipulability();
         assert!(m > 0.01, "manipulability should be non-zero, got {}", m);

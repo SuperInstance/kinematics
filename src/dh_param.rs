@@ -27,10 +27,10 @@ impl DhParam {
         let sa = self.alpha.sin();
 
         [
-            [ct, -st * ca,  st * sa, self.a * ct],
-            [st,  ct * ca, -ct * sa, self.a * st],
-            [0.0,      sa,       ca,        self.d],
-            [0.0,     0.0,      0.0,        1.0],
+            [ct, -st * ca, st * sa, self.a * ct],
+            [st, ct * ca, -ct * sa, self.a * st],
+            [0.0, sa, ca, self.d],
+            [0.0, 0.0, 0.0, 1.0],
         ]
     }
 
